@@ -74,13 +74,15 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# --- LOAD PERMANENT API KEY FROM .streamlit/secrets.toml ---
+# --- LOAD PERMANENT API KEY & SAVED MERCHANT SETTINGS ---
 saved_api_key = ""
 try:
     if "GEMINI_API_KEY" in st.secrets:
         saved_api_key = st.secrets["GEMINI_API_KEY"]
 except Exception:
     saved_api_key = os.environ.get("GEMINI_API_KEY", "")
+
+saved_shop_name, saved_limit = database.get_merchant_settings()
 
 # --- SIDEBAR SETTINGS ---
 with st.sidebar:
@@ -98,6 +100,7 @@ with st.sidebar:
 
     expected_payee = st.text_input(
         "Your Shop Name / UPI ID (Optional)",
+        value=saved_shop_name,
         placeholder="e.g., Sk Nasir Hossain or shop@okicici",
         help="Flags if a customer paid someone else's UPI ID"
     )
@@ -105,10 +108,14 @@ with st.sidebar:
         "High-Value Bank Check Alert (₹)",
         min_value=500,
         max_value=500000,
-        value=10000,
+        value=int(saved_limit),
         step=500,
         help="Reminds you to verify directly in your bank app for large payments"
     )
+    if st.button("💾 Save Merchant Settings", use_container_width=True):
+        database.save_merchant_settings(expected_payee, high_value_limit)
+        st.success("Saved! Remembered across refreshes.")
+
     st.divider()
     st.markdown("#### 🔒 Two-Gate Protection")
     st.caption(
@@ -118,9 +125,10 @@ with st.sidebar:
     )
 
 # --- HERO HEADER ---
-st.markdown("""
+header_shop_tag = f" — {saved_shop_name}" if saved_shop_name else ""
+st.markdown(f"""
 <div class="hero-box">
-    <p class="hero-title">🛡️ UPI Guard — Payment Screenshot Forensics & Khata</p>
+    <p class="hero-title">🛡️ UPI Guard{header_shop_tag}</p>
     <p class="hero-sub">Instant pixel-tampering detection, fake SMS shield, duplicate UTR blocking, and 100% bank reconciliation.</p>
 </div>
 """, unsafe_allow_html=True)
@@ -173,7 +181,6 @@ with tab1:
         if not uploaded_file:
             st.info("👈 Upload a UPI payment screenshot on the left to inspect pixels, UTR validity, and duplicate history.")
         else:
-            # Filter out non-payment product/link QR codes immediately (zero API cost)
             qr_info = forensics.inspect_qr_code(img)
             if qr_info:
                 st.info(f"ℹ️ **Non-Payment QR Code Detected:** This is a QR code containing `{qr_info['raw_data']}`, not a completed payment receipt.")
@@ -283,10 +290,23 @@ with tab1:
 with tab2:
     st.subheader("💬 Fake Bank SMS & WhatsApp Payment Link Detector")
     st.write("Paste any suspicious SMS or WhatsApp message claiming a bank credit, refund, or cashback link.")
+
+    if "sms_demo_text" not in st.session_state:
+        st.session_state.sms_demo_text = ""
+
+    b1, b2, _ = st.columns([1, 1, 2])
+    with b1:
+        if st.button("🧪 Load Sample Scam SMS", use_container_width=True):
+            st.session_state.sms_demo_text = "From +919823011223: Dear Customer, Rs.15,000.00 credited to your SBI A/c XX4321 via UPI Ref 409182736451. Click http://sbi-kyc-claim.xyz to accept money."
+    with b2:
+        if st.button("✅ Load Sample Genuine SMS", use_container_width=True):
+            st.session_state.sms_demo_text = "VM-HDFCBK: Rs 450.00 credited to A/c **1234 on 20-12-26 by UPI Ref No 635412987654. Avl Bal: Rs 18,450.00."
+
     sms_input = st.text_area(
         "Paste Message Here",
+        value=st.session_state.sms_demo_text,
         placeholder="e.g., Rs. 5000.00 credited to your A/c via UPI. Click bit.ly/claim-upi to approve...",
-        height=120
+        height=115
     )
     if st.button("🔎 Check Message for Scam", type="primary"):
         if not api_key:
@@ -375,11 +395,18 @@ with tab4:
             status_counts = latest_df["status"].value_counts()
             st.bar_chart(status_counts)
 
-        excel_data = reports.export_khata_excel(latest_df)
-        st.download_button(
-            label="📥 Download Daily Khata (.xlsx for Tally / CA)",
-            data=excel_data,
-            file_name="Daily_UPI_Khata.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            type="primary"
-        )
+        col_dl, col_reset, _ = st.columns([1.2, 1, 1.5])
+        with col_dl:
+            excel_data = reports.export_khata_excel(latest_df)
+            st.download_button(
+                label="📥 Download Daily Khata (.xlsx)",
+                data=excel_data,
+                file_name="Daily_UPI_Khata.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True
+            )
+        with col_reset:
+            if st.button("🗑️ Clear / Reset Demo Data", use_container_width=True):
+                database.clear_all_transactions()
+                st.rerun()
