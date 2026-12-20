@@ -1,0 +1,8 @@
+streamlit
+google-genai
+pydantic
+pillow
+opencv-python-headless
+pandas
+openpyxl
+reportlab
